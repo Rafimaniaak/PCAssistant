@@ -1,4 +1,8 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using System.Globalization;
+using System.IO;
+using CsvHelper;
+using CsvHelper.Configuration;
+using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -18,27 +22,52 @@ namespace AsystentDoboruPodzespołów
         {
             InitializeComponent();
             _dbContext = new AppDbContext();
+
+            // Tworzy bazę danych, jeśli nie istnieje
             _dbContext.Database.EnsureCreated();
+
             SeedDataIfEmpty();
             LoadDatabase();
+
             ComboBrandPref.SelectionChanged += Filter_Changed;
         }
 
         private void SeedDataIfEmpty()
         {
-            System.Diagnostics.Debug.WriteLine("Seeding data...");
-            if (_dbContext == null) return; // zabezpieczenie
-            if (_dbContext.Components.Any()) return;
+            if (_dbContext == null || _dbContext.Components.Any()) return;
 
-            var components = new List<Component>
+            string filePath = "components.csv";
+
+            // Sprawdzamy czy plik istnieje, żeby program się nie wywalił
+            if (!File.Exists(filePath))
             {
-                // CPU (lista bez zmian)
-                // ... (pozostałe komponenty bez zmian)
+                MessageBox.Show("Błąd: Nie znaleziono pliku components.csv w folderze aplikacji!");
+                return;
+            }
+
+            var config = new CsvConfiguration(CultureInfo.InvariantCulture)
+            {
+                Delimiter = ";",
+                PrepareHeaderForMatch = args => args.Header.ToLower(),
+                // DODAJ TE DWIE LINIE PONIŻEJ:
+                HeaderValidated = null,      // Nie wyrzucaj błędu, jeśli w CSV brakuje kolumn z klasy
+                MissingFieldFound = null     // Nie wyrzucaj błędu, jeśli dane wiersza są niepełne
             };
 
-            _dbContext.Components.AddRange(components);
-            _dbContext.SaveChanges();
-            System.Diagnostics.Debug.WriteLine($"Seeded {components.Count} components");
+            try
+            {
+                using (var reader = new StreamReader(filePath))
+                using (var csv = new CsvReader(reader, config))
+                {
+                    var records = csv.GetRecords<Component>().ToList();
+                    _dbContext.Components.AddRange(records);
+                    _dbContext.SaveChanges();
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Błąd podczas importu danych: {ex.Message}");
+            }
         }
 
         private void LoadDatabase()
@@ -62,74 +91,42 @@ namespace AsystentDoboruPodzespołów
             RefreshLogic();
         }
 
+        private void UpdateComponentLists()
+        {
+            if (_dbContext == null) return;
+
+            var selectedCpu = ComboCPU?.SelectedItem as Component;
+            IQueryable<Component> allParts = _dbContext.Components.AsNoTracking();
+
+            // Pobieranie i filtrowanie z bazy danych
+            var cpuList = allParts.Where(x => x.Category == "CPU");
+            if (ComboBrandPref?.SelectedIndex == 1) cpuList = cpuList.Where(x => x.Brand == "AMD");
+            else if (ComboBrandPref?.SelectedIndex == 2) cpuList = cpuList.Where(x => x.Brand == "Intel");
+            ComboCPU.ItemsSource = cpuList.OrderByDescending(x => x.Score).ToList();
+
+            var gpuList = allParts.Where(x => x.Category == "GPU");
+            if (selectedCpu == null || !selectedCpu.HasIntegratedGPU)
+                gpuList = gpuList.Where(x => !x.IsIntegrated);
+            ComboGPU.ItemsSource = gpuList.OrderByDescending(x => x.Score).ToList();
+
+            ComboMOBO.ItemsSource = allParts.Where(x => x.Category == "MOBO").ToList();
+            ComboRAM.ItemsSource = allParts.Where(x => x.Category == "RAM").ToList();
+            ComboCooler.ItemsSource = allParts.Where(x => x.Category == "Cooler").ToList();
+            ComboSSD.ItemsSource = allParts.Where(x => x.Category == "SSD").ToList();
+            ComboPSU.ItemsSource = allParts.Where(x => x.Category == "PSU").ToList();
+            ComboCase.ItemsSource = allParts.Where(x => x.Category == "Case").ToList();
+
+            var hddList = allParts.Where(x => x.Category == "HDD").ToList();
+            hddList.Insert(0, _noHdd!);
+            ComboHDD.ItemsSource = hddList;
+        }
+
         private void TryRestoreSelection(ComboBox combo, Component? previousItem)
         {
             if (previousItem == null || combo.ItemsSource == null) return;
             var items = combo.ItemsSource as List<Component>;
             var match = items?.FirstOrDefault(x => x.Name == previousItem.Name);
             if (match != null) combo.SelectedItem = match;
-        }
-
-        private void UpdateComponentLists()
-        {
-            if (_dbContext == null) return;
-
-            var selectedCpu = ComboCPU?.SelectedItem as Component;
-
-            // Pobierz wszystkie komponenty (bez filtrów marki)
-            IQueryable<Component> allParts = _dbContext.Components.AsNoTracking();
-
-            // Filtr marki tylko dla CPU i GPU
-            IQueryable<Component> filteredParts = allParts;
-            if (ComboBrandPref?.SelectedIndex == 1) // Tylko AMD
-                filteredParts = allParts.Where(x => x.Brand == "AMD" || x.Brand == "");
-            else if (ComboBrandPref?.SelectedIndex == 2) // Tylko Intel/NVIDIA
-                filteredParts = allParts.Where(x => x.Brand == "Intel" || x.Brand == "Nvidia" || x.Brand == "");
-
-            // ----- CPU -----
-            var cpuList = filteredParts.Where(x => x.Category == "CPU")
-                                       .OrderByDescending(x => x.Score)
-                                       .ToList();
-            ComboCPU.ItemsSource = cpuList;
-            System.Diagnostics.Debug.WriteLine($"CPU count: {cpuList.Count}");
-
-            // ----- GPU -----
-            var gpuQuery = filteredParts.Where(x => x.Category == "GPU");
-            if (selectedCpu == null || !selectedCpu.HasIntegratedGPU)
-                gpuQuery = gpuQuery.Where(x => !x.IsIntegrated);
-            ComboGPU.ItemsSource = gpuQuery.OrderByDescending(x => x.Score).ToList();
-
-            // ----- Pozostałe komponenty (bez filtra marki) -----
-            ComboMOBO.ItemsSource = allParts.Where(x => x.Category == "MOBO")
-                                            .OrderByDescending(x => x.Score)
-                                            .ToList();
-
-            ComboRAM.ItemsSource = allParts.Where(x => x.Category == "RAM")
-                                           .OrderByDescending(x => x.Score)
-                                           .ToList();
-
-            ComboCooler.ItemsSource = allParts.Where(x => x.Category == "Cooler")
-                                              .OrderByDescending(x => x.Score)
-                                              .ToList();
-
-            ComboSSD.ItemsSource = allParts.Where(x => x.Category == "SSD")
-                                           .OrderByDescending(x => x.Score)
-                                           .ToList();
-
-            // HDD + opcja "Brak"
-            var hddList = allParts.Where(x => x.Category == "HDD")
-                                  .OrderByDescending(x => x.Score)
-                                  .ToList();
-            hddList.Insert(0, _noHdd!);
-            ComboHDD.ItemsSource = hddList;
-
-            ComboPSU.ItemsSource = allParts.Where(x => x.Category == "PSU")
-                                           .OrderByDescending(x => x.Score)
-                                           .ToList();
-
-            ComboCase.ItemsSource = allParts.Where(x => x.Category == "Case")
-                                            .OrderByDescending(x => x.Score)
-                                            .ToList();
         }
 
         private void Combo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -399,7 +396,43 @@ namespace AsystentDoboruPodzespołów
             var lockedCase = ChkLockCase?.IsChecked == true ? ComboCase.SelectedItem as Component : null;
 
             // Wybór CPU
-            if (ComboCPU.SelectedItem == null) ComboCPU.SelectedItem = PickBestCore(cpuList, cpuBudget);
+            if (ComboCPU.SelectedItem == null)
+            {
+                Component? selectedCpu = null;
+                if (profile == "Biuro")
+                {
+                    // Ustal docelowy score w zależności od budżetu
+                    int targetCpuScore = budget >= 5000 ? 70 : (budget >= 3000 ? 60 : 50);
+                    // Rezerwa na pozostałe komponenty – co najmniej 1500 zł
+                    decimal maxCpuPrice = budget - 1500;
+                    if (maxCpuPrice < 0) maxCpuPrice = budget;
+
+                    var candidates = cpuList?.Where(x => x.Price <= maxCpuPrice).ToList();
+                    if (candidates != null && candidates.Any())
+                    {
+                        // Najpierw próbujemy znaleźć CPU o score >= targetCpuScore
+                        var goodCandidates = candidates.Where(x => x.Score >= targetCpuScore).ToList();
+                        if (goodCandidates.Any())
+                        {
+                            selectedCpu = goodCandidates.OrderBy(x => x.Price).First(); // najtańszy z dobrych
+                        }
+                        else
+                        {
+                            // Jeśli brak, wybierz najlepszy (najwyższy score)
+                            selectedCpu = candidates.OrderByDescending(x => x.Score).First();
+                        }
+                    }
+                    if (selectedCpu != null)
+                    {
+                        ComboCPU.SelectedItem = selectedCpu;
+                    }
+                }
+                else
+                {
+                    // Dla innych profili użyj standardowego PickBestCore
+                    ComboCPU.SelectedItem = PickBestCore(cpuList, cpuBudget, null, profile);
+                }
+            }
             var cpu = ComboCPU.SelectedItem as Component;
             if (cpu == null) return;
             System.Diagnostics.Debug.WriteLine($"CPU selected: {cpu.Name}, Price: {cpu.Price}");
@@ -415,31 +448,66 @@ namespace AsystentDoboruPodzespołów
                 {
                     if (profile == "Biuro" && cpu.HasIntegratedGPU)
                     {
-                        var integrated = currentGpuList.FirstOrDefault(x => x.IsIntegrated);
-                        if (integrated != null)
+                        decimal remainingAfterCpu = budget - cpu.Price;
+                        decimal gpuBudgetThreshold = budget * 0.3m; // próg 30% całkowitego budżetu
+
+                        if (remainingAfterCpu >= gpuBudgetThreshold)
                         {
-                            ComboGPU.SelectedItem = integrated;
-                            System.Diagnostics.Debug.WriteLine($"Biuro profile: using integrated GPU: {integrated.Name}");
-                        }
-                        else
-                        {
-                            var validGpus = currentGpuList.Where(x => !x.IsIntegrated &&
-                                (lockedCase == null || (x.GPULength <= lockedCase.MaxGPULength && x.GPUHeight <= lockedCase.MaxGPUHeight)));
-                            var selectedGpu = PickBestCore(validGpus, gpuBudget, 40);
+                            // Duży budżet – zwiększamy budżet na GPU, np. do 60% pozostałej kwoty
+                            decimal actualGpuBudget = Math.Max(gpuBudget, remainingAfterCpu * 0.6m);
+
+                            var validGpus = currentGpuList
+                                .Where(x => !x.IsIntegrated &&
+                                            (lockedCase == null ||
+                                             (x.GPULength <= lockedCase.MaxGPULength &&
+                                              x.GPUHeight <= lockedCase.MaxGPUHeight)));
+
+                            var selectedGpu = PickBestCore(validGpus, actualGpuBudget, null, profile);
                             if (selectedGpu != null)
                             {
                                 var original = currentGpuList.FirstOrDefault(x => x.Id == selectedGpu.Id);
                                 ComboGPU.SelectedItem = original ?? selectedGpu;
-                                System.Diagnostics.Debug.WriteLine($"Biuro profile: using low-end GPU: {(ComboGPU.SelectedItem as Component)?.Name}");
+                                System.Diagnostics.Debug.WriteLine($"Biuro profile: using high-end GPU with increased budget: {(ComboGPU.SelectedItem as Component)?.Name}");
+                            }
+                        }
+                        else
+                        {
+                            // Niski budżet – używamy zintegrowanej lub taniej dedykowanej (limit score 40)
+                            var integrated = currentGpuList.FirstOrDefault(x => x.IsIntegrated);
+                            if (integrated != null)
+                            {
+                                ComboGPU.SelectedItem = integrated;
+                                System.Diagnostics.Debug.WriteLine($"Biuro profile: using integrated GPU: {integrated.Name}");
+                            }
+                            else
+                            {
+                                var validGpus = currentGpuList
+                                    .Where(x => !x.IsIntegrated &&
+                                                (lockedCase == null ||
+                                                 (x.GPULength <= lockedCase.MaxGPULength &&
+                                                  x.GPUHeight <= lockedCase.MaxGPUHeight)));
+
+                                var selectedGpu = PickBestCore(validGpus, gpuBudget, 40, profile);
+                                if (selectedGpu != null)
+                                {
+                                    var original = currentGpuList.FirstOrDefault(x => x.Id == selectedGpu.Id);
+                                    ComboGPU.SelectedItem = original ?? selectedGpu;
+                                    System.Diagnostics.Debug.WriteLine($"Biuro profile: using low-end dedicated GPU: {(ComboGPU.SelectedItem as Component)?.Name}");
+                                }
                             }
                         }
                     }
                     else
                     {
+                        // Standardowy wybór GPU (dla Gaming / Render)
                         int? gpuScoreLimit = profile == "Biuro" ? 40 : (int?)null;
-                        var validGpus = currentGpuList.Where(x => !x.IsIntegrated &&
-                            (lockedCase == null || (x.GPULength <= lockedCase.MaxGPULength && x.GPUHeight <= lockedCase.MaxGPUHeight)));
-                        var selectedGpu = PickBestCore(validGpus, gpuBudget, gpuScoreLimit);
+                        var validGpus = currentGpuList
+                            .Where(x => !x.IsIntegrated &&
+                                        (lockedCase == null ||
+                                         (x.GPULength <= lockedCase.MaxGPULength &&
+                                          x.GPUHeight <= lockedCase.MaxGPUHeight)));
+
+                        var selectedGpu = PickBestCore(validGpus, gpuBudget, gpuScoreLimit, profile);
                         if (selectedGpu != null)
                         {
                             var original = currentGpuList.FirstOrDefault(x => x.Id == selectedGpu.Id);
@@ -471,9 +539,20 @@ namespace AsystentDoboruPodzespołów
                 var items = combo.ItemsSource as List<Component>;
                 if (items == null || !items.Any()) return;
                 decimal remaining = budget - GetCurrentTotal();
+
+                // Domyślny limit wyniku dla danego profilu
                 int maxAllowedScore = targetScore + 15;
                 if (profile == "Biuro" && (items.First().Category == "Cooler" || items.First().Category == "Case"))
                     maxAllowedScore = 40;
+
+                // Dla obudowy w profilu Biuro: jeśli pozostały budżet jest większy niż 500 zł, nie ograniczaj score
+                if (profile == "Biuro" && combo == ComboCase)
+                {
+                    if (remaining > 500)
+                    {
+                        maxAllowedScore = int.MaxValue; // brak ograniczenia
+                    }
+                }
 
                 var candidates = items.Where(x => x.Price <= remaining);
                 if (reqs != null) candidates = candidates.Where(reqs);
@@ -481,42 +560,75 @@ namespace AsystentDoboruPodzespołów
                 // ---------- Specjalne traktowanie chłodzenia ----------
                 if (combo == ComboCooler)
                 {
-                    // Ustal minimalne wymagania chłodzenia w zależności od procesora
-                    int requiredMinTDP = cpu.TDP;
-                    int requiredMinScore = 40;
-                    if (cpu.Score >= 80 || cpu.TDP > 150)
-                        requiredMinScore = 70;
-                    else if (cpu.Score >= 60 || cpu.TDP > 100)
-                        requiredMinScore = 50;
+                    // Dla Biura: brak wymagania TDP; dla innych: wymagane TDP >= CPU
+                    int requiredMinTDP = 0;
+                    if (profile != "Biuro")
+                        requiredMinTDP = cpu.TDP;
 
-                    // Próbuj w ramach budżetu
-                    var goodCandidates = candidates.Where(x => x.MaxTDP >= requiredMinTDP && x.Score >= requiredMinScore).ToList();
-                    if (goodCandidates.Any())
+                    // 1. Najtańsze chłodzenie spełniające wymagania TDP (jeśli są)
+                    var sufficientCandidates = candidates
+                        .Where(x => requiredMinTDP == 0 || x.MaxTDP >= requiredMinTDP)
+                        .ToList();
+
+                    if (sufficientCandidates.Any())
                     {
-                        combo.SelectedItem = goodCandidates.OrderBy(x => Math.Abs(x.Score - targetScore)).ThenByDescending(x => x.Score).First();
+                        var best = sufficientCandidates.OrderBy(x => x.Price)
+                                                       .ThenByDescending(x => x.Score)
+                                                       .First();
+                        combo.SelectedItem = best;
                         return;
                     }
 
-                    // Jeśli brak w ramach budżetu, spróbuj przekroczyć budżet o 10% całkowitego budżetu lub 200 PLN
-                    decimal extraBudget = Math.Max(budget * 0.10m, 200);
-                    var extendedCandidates = items.Where(x => x.Price <= remaining + extraBudget);
-                    if (reqs != null) extendedCandidates = extendedCandidates.Where(reqs);
-                    goodCandidates = extendedCandidates.Where(x => x.MaxTDP >= requiredMinTDP && x.Score >= requiredMinScore).ToList();
-                    if (goodCandidates.Any())
+                    // 2. Jeśli brak (tylko dla profili wymagających TDP) – małe przekroczenie budżetu
+                    if (profile != "Biuro")
                     {
-                        combo.SelectedItem = goodCandidates.OrderBy(x => Math.Abs(x.Score - targetScore)).ThenByDescending(x => x.Score).First();
-                        System.Diagnostics.Debug.WriteLine($"Cooler selected with budget exceed by up to {extraBudget} PLN");
-                        return;
+                        decimal extraBudget = Math.Max(budget * 0.05m, 100);
+                        var extendedCandidates = items.Where(x => x.Price <= remaining + extraBudget);
+                        if (reqs != null) extendedCandidates = extendedCandidates.Where(reqs);
+                        sufficientCandidates = extendedCandidates.Where(x => x.MaxTDP >= requiredMinTDP).ToList();
+                        if (sufficientCandidates.Any())
+                        {
+                            var best = sufficientCandidates.OrderBy(x => x.Price)
+                                                           .ThenByDescending(x => x.Score)
+                                                           .First();
+                            combo.SelectedItem = best;
+                            System.Diagnostics.Debug.WriteLine($"Cooler selected with budget exceed by up to {extraBudget} PLN");
+                            return;
+                        }
                     }
-                    // Jeśli nadal nic, przejdź do standardowej logiki (ostatnia deska ratunku)
+
+                    // 3. Ostatecznie – najtańsze dostępne
+                    var cheapest = items.OrderBy(x => x.Price).First();
+                    combo.SelectedItem = cheapest;
+                    System.Diagnostics.Debug.WriteLine($"Cooler: no sufficient cooler within budget, selected cheapest: {cheapest.Name}");
+                    return;
                 }
 
-                // Standardowa logika: wybierz element mieszczący się w budżecie, zbalansowany pod względem wyniku
+                // ---------- Specjalne traktowanie obudowy w profilu Biuro ----------
+                if (profile == "Biuro" && combo == ComboCase)
+                {
+                    var caseCandidates = candidates.ToList();
+                    if (caseCandidates.Any())
+                    {
+                        // Wybierz obudowę z największym clearance (MaxCoolerClearance), a przy remisie – najtańszą
+                        var best = caseCandidates.OrderByDescending(x => x.MaxCoolerClearance)
+                                                 .ThenBy(x => x.Price)
+                                                 .First();
+                        combo.SelectedItem = best;
+                        return;
+                    }
+                }
+
+                // ---------- Standardowa logika dla pozostałych komponentów ----------
                 var balancedCandidates = candidates.Where(x => x.Score <= maxAllowedScore).ToList();
                 if (balancedCandidates.Any())
-                    combo.SelectedItem = balancedCandidates.OrderBy(x => Math.Abs(x.Score - targetScore)).ThenByDescending(x => x.Score).First();
+                    combo.SelectedItem = balancedCandidates.OrderBy(x => Math.Abs(x.Score - targetScore))
+                                                           .ThenByDescending(x => x.Score)
+                                                           .First();
                 else
-                    combo.SelectedItem = items.Where(x => reqs == null || reqs(x)).OrderBy(x => x.Price).FirstOrDefault();
+                    combo.SelectedItem = items.Where(x => reqs == null || reqs(x))
+                                               .OrderBy(x => x.Price)
+                                               .FirstOrDefault();
             }
 
             // Dobór pozostałych podzespołów
@@ -549,10 +661,28 @@ namespace AsystentDoboruPodzespołów
                 }
             }
 
+            // Po doborze wszystkich podzespołów – jeśli został budżet, ulepsz chłodzenie
+            if (ComboCooler.SelectedItem is Component currentCooler && currentCooler != null)
+            {
+                var betterCoolers = ComboCooler.ItemsSource as List<Component>;
+                if (betterCoolers != null)
+                {
+                    decimal remainingAfterBuild = budget - GetCurrentTotal();
+                    var upgradeCandidates = betterCoolers
+                        .Where(x => x.MaxTDP >= cpu.TDP && x.Price <= currentCooler.Price + remainingAfterBuild)
+                        .OrderByDescending(x => x.Score)
+                        .ToList();
+                    if (upgradeCandidates.Any() && upgradeCandidates.First().Score > currentCooler.Score)
+                    {
+                        ComboCooler.SelectedItem = upgradeCandidates.First();
+                    }
+                }
+            }
+
             RefreshLogic();
         }
 
-        private Component? PickBestCore(IEnumerable<Component>? source, decimal maxPrice, int? maxScoreLimit = null)
+        private Component? PickBestCore(IEnumerable<Component>? source, decimal maxPrice, int? maxScoreLimit = null, string profile = "Gaming")
         {
             if (source == null || !source.Any())
             {
@@ -569,19 +699,37 @@ namespace AsystentDoboruPodzespołów
                 System.Diagnostics.Debug.WriteLine($"After score limit ({maxScoreLimit.Value}), valid count = {valid.Count}");
             }
 
-            if (valid.Any())
-            {
-                var best = valid.OrderByDescending(x => x.Score).First();
-                System.Diagnostics.Debug.WriteLine($"PickBestCore: selected {best.Name} with price {best.Price}, score {best.Score}");
-                return best;
-            }
-            else
+            if (!valid.Any())
             {
                 // Jeśli żaden nie mieści się w budżecie, wybierz najtańszy z całej listy
                 var cheapest = source.OrderBy(x => x.Price).First();
                 System.Diagnostics.Debug.WriteLine($"PickBestCore: no component fits budget, selecting cheapest: {cheapest.Name} with price {cheapest.Price}");
                 return cheapest;
             }
+
+            // Dla CPU w profilu Biuro – unikaj wybierania najdroższego
+            if (profile == "Biuro" && valid.First().Category == "CPU")
+            {
+                // Ustal docelowy score w zależności od budżetu
+                int targetCpuScore;
+                if (maxPrice >= 5000)
+                    targetCpuScore = 70;
+                else if (maxPrice >= 3000)
+                    targetCpuScore = 60;
+                else
+                    targetCpuScore = 50;
+
+                var best = valid.OrderBy(x => Math.Abs(x.Score - targetCpuScore))
+                                .ThenByDescending(x => x.Score)
+                                .First();
+                System.Diagnostics.Debug.WriteLine($"PickBestCore (Biuro CPU): selected {best.Name} with price {best.Price}, score {best.Score} (target {targetCpuScore})");
+                return best;
+            }
+
+            // Dla pozostałych przypadków – wybierz najlepszy (najwyższy score)
+            var bestNormal = valid.OrderByDescending(x => x.Score).First();
+            System.Diagnostics.Debug.WriteLine($"PickBestCore: selected {bestNormal.Name} with price {bestNormal.Price}, score {bestNormal.Score}");
+            return bestNormal;
         }
 
         private decimal GetCurrentTotal()

@@ -1,0 +1,65 @@
+Category;Brand;Name;Price;Score;Socket;RAMType;TDP;HasIntegratedGPU;IsIntegrated;RAMSlots;ModuleCount;MaxTDP;CoolerHeight;Wattage;MaxGPULength;MaxCoolerClearance;GPULength
+CPU;AMD;Ryzen 5 5500;380;45;AM4;DDR4;65;False;False;0;0;0;0;0;0;0;0
+CPU;AMD;Ryzen 5 5600;520;55;AM4;DDR4;65;False;False;0;0;0;0;0;0;0;0
+CPU;AMD;Ryzen 7 5700X;750;68;AM4;DDR4;65;False;False;0;0;0;0;0;0;0;0
+CPU;AMD;Ryzen 7 5800X3D;1350;85;AM4;DDR4;105;False;False;0;0;0;0;0;0;0;0
+CPU;AMD;Ryzen 5 7500F;700;65;AM5;DDR5;65;False;False;0;0;0;0;0;0;0;0
+CPU;AMD;Ryzen 5 7600;850;72;AM5;DDR5;65;True;False;0;0;0;0;0;0;0;0
+CPU;AMD;Ryzen 7 7700;1200;80;AM5;DDR5;65;True;False;0;0;0;0;0;0;0;0
+CPU;AMD;Ryzen 7 7800X3D;1800;98;AM5;DDR5;120;True;False;0;0;0;0;0;0;0;0
+CPU;AMD;Ryzen 9 7950X3D;2600;99;AM5;DDR5;120;True;False;0;0;0;0;0;0;0;0
+CPU;Intel;Core i3-12100F;360;42;LGA1700;DDR4;58;False;False;0;0;0;0;0;0;0;0
+CPU;Intel;Core i5-12400F;580;60;LGA1700;DDR4;65;False;False;0;0;0;0;0;0;0;0
+CPU;Intel;Core i5-13400F;850;70;LGA1700;DDR5;65;False;False;0;0;0;0;0;0;0;0
+CPU;Intel;Core i5-13600KF;1200;85;LGA1700;DDR5;125;False;False;0;0;0;0;0;0;0;0
+CPU;Intel;Core i7-14700K;1850;94;LGA1700;DDR5;125;True;False;0;0;0;0;0;0;0;0
+CPU;Intel;Core i9-14900K;2700;100;LGA1700;DDR5;125;True;False;0;0;0;0;0;0;0;0
+GPU;Nvidia;GTX 1650;650;25;;;75;False;False;0;0;0;0;0;0;0;160
+GPU;Nvidia;RTX 3060 12GB;1250;52;;;170;False;False;0;0;0;0;0;0;0;240
+GPU;Nvidia;RTX 4060;1300;58;;;115;False;False;0;0;0;0;0;0;0;200
+GPU;Nvidia;RTX 4060 Ti 8GB;1750;65;;;160;False;False;0;0;0;0;0;0;0;240
+GPU;Nvidia;RTX 4070 Super;2750;84;;;220;False;False;0;0;0;0;0;0;0;267
+GPU;Nvidia;RTX 4070 Ti Super;3600;88;;;285;False;False;0;0;0;0;0;0;0;310
+GPU;Nvidia;RTX 4080 Super;4600;94;;;320;False;False;0;0;0;0;0;0;0;330
+GPU;Nvidia;RTX 4090;8500;100;;;450;False;False;0;0;0;0;0;0;0;358
+GPU;AMD;RX 6600;950;45;;;132;False;False;0;0;0;0;0;0;0;190
+GPU;AMD;RX 7600;1200;55;;;165;False;False;0;0;0;0;0;0;0;205
+GPU;AMD;RX 7700 XT;1900;72;;;245;False;False;0;0;0;0;0;0;0;280
+GPU;AMD;RX 7800 XT;2300;82;;;263;False;False;0;0;0;0;0;0;0;280
+GPU;AMD;RX 7900 GRE;2600;85;;;260;False;False;0;0;0;0;0;0;0;280
+GPU;AMD;RX 7900 XTX;4200;96;;;355;False;False;0;0;0;0;0;0;0;320
+GPU;;Zintegrowana;0;5;;;0;False;True;0;0;0;0;0;0;0;0
+MOBO;Gigabyte;B450M K;280;35;AM4;DDR4;0;False;False;2;0;0;0;0;0;0;0
+MOBO;MSI;B550-A PRO;460;65;AM4;DDR4;0;False;False;4;0;0;0;0;0;0;0
+MOBO;ASRock;B650M-HDV/M.2;550;60;AM5;DDR5;0;False;False;2;0;0;0;0;0;0;0
+MOBO;Gigabyte;B650 GAMING X AX;850;80;AM5;DDR5;0;False;False;4;0;0;0;0;0;0;0
+MOBO;MSI;MAG X670E TOMAHAWK;1350;95;AM5;DDR5;0;False;False;4;0;0;0;0;0;0;0
+MOBO;Gigabyte;H610M K;320;30;LGA1700;DDR4;0;False;False;2;0;0;0;0;0;0;0
+MOBO;ASRock;B760M PRO RS;580;70;LGA1700;DDR5;0;False;False;4;0;0;0;0;0;0;0
+MOBO;MSI;MAG Z790 TOMAHAWK;1200;92;LGA1700;DDR5;0;False;False;4;0;0;0;0;0;0;0
+RAM;Kingston;Fury Beast 16GB (2x8) 3200;180;45;;DDR4;0;False;False;0;2;0;0;0;0;0;0
+RAM;G.Skill;Ripjaws V 32GB (2x16) 3600;360;65;;DDR4;0;False;False;0;2;0;0;0;0;0;0
+RAM;Lexar;Thor 32GB (2x16) 6000;470;85;;DDR5;0;False;False;0;2;0;0;0;0;0;0
+RAM;G.Skill;Trident Z5 32GB (2x16) 6400;600;92;;DDR5;0;False;False;0;2;0;0;0;0;0;0
+RAM;Corsair;Vengeance 64GB (2x32) 6000;950;95;;DDR5;0;False;False;0;2;0;0;0;0;0;0
+Cooler;Endorfy;Spartan 5;85;40;;;0;False;False;0;0;160;146;0;0;0;0
+Cooler;Endorfy;Fera 5;135;62;;;0;False;False;0;0;220;155;0;0;0;0
+Cooler;Arctic;Freezer 34 eSports;180;70;;;0;False;False;0;0;210;157;0;0;0;0
+Cooler;be quiet!;Dark Rock 4;320;85;;;0;False;False;0;0;200;159;0;0;0;0
+Cooler;Noctua;NH-D15;520;98;;;0;False;False;0;0;250;165;0;0;0;0
+Cooler;Arctic;Liquid Freezer III 360;460;100;;;0;False;False;0;0;350;65;0;0;0;0
+PSU;Aerocool;LUX 550W;170;30;;;0;False;False;0;0;0;0;550;0;0;0
+PSU;MSI;MAG A650BN 650W;270;60;;;0;False;False;0;0;0;0;650;0;0;0
+PSU;Endorfy;Supremo FM5 750W;450;82;;;0;False;False;0;0;0;0;750;0;0;0
+PSU;Corsair;RM850x 850W;620;90;;;0;False;False;0;0;0;0;850;0;0;0
+PSU;be quiet!;Straight Power 12 1000W;950;98;;;0;False;False;0;0;0;0;1000;0;0;0
+Case;Genesis;Irid 503;230;50;;;0;False;False;0;0;0;0;0;375;163;0
+Case;Endorfy;Ventum 200 Air;270;60;;;0;False;False;0;0;0;0;0;315;161;0
+Case;be quiet!;Pure Base 500DX;450;85;;;0;False;False;0;0;0;0;0;369;190;0
+Case;Fractal Design;North;720;96;;;0;False;False;0;0;0;0;0;355;170;0
+Case;Lian Li;O11 Dynamic EVO;850;98;;;0;False;False;0;0;0;0;0;420;167;0
+SSD;Lexar;NM620 1TB;270;55;;;0;False;False;0;0;0;0;0;0;0;0
+SSD;Kingston;KC3000 1TB;410;90;;;0;False;False;0;0;0;0;0;0;0;0
+SSD;Samsung;990 Pro 2TB;880;100;;;0;False;False;0;0;0;0;0;0;0;0
+HDD;WD;Blue 2TB;290;30;;;0;False;False;0;0;0;0;0;0;0;0
+HDD;Toshiba;P300 3TB;380;40;;;0;False;False;0;0;0;0;0;0;0;0

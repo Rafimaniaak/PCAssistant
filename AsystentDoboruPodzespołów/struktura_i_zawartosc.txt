@@ -1,5 +1,5 @@
 Eksport struktury katalogów i plików
-Wygenerowano: 03/25/2026 08:20:04
+Wygenerowano: 03/30/2026 14:00:35
 
 
 
@@ -316,6 +316,7 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace AsystentDoboruPodzespo³ów
 {
@@ -709,7 +710,43 @@ namespace AsystentDoboruPodzespo³ów
             var lockedCase = ChkLockCase?.IsChecked == true ? ComboCase.SelectedItem as Component : null;
 
             // Wybór CPU
-            if (ComboCPU.SelectedItem == null) ComboCPU.SelectedItem = PickBestCore(cpuList, cpuBudget);
+            if (ComboCPU.SelectedItem == null)
+            {
+                Component? selectedCpu = null;
+                if (profile == "Biuro")
+                {
+                    // Ustal docelowy score w zale¿noœci od bud¿etu
+                    int targetCpuScore = budget >= 5000 ? 70 : (budget >= 3000 ? 60 : 50);
+                    // Rezerwa na pozosta³e komponenty – co najmniej 1500 z³
+                    decimal maxCpuPrice = budget - 1500;
+                    if (maxCpuPrice < 0) maxCpuPrice = budget;
+
+                    var candidates = cpuList?.Where(x => x.Price <= maxCpuPrice).ToList();
+                    if (candidates != null && candidates.Any())
+                    {
+                        // Najpierw próbujemy znaleŸæ CPU o score >= targetCpuScore
+                        var goodCandidates = candidates.Where(x => x.Score >= targetCpuScore).ToList();
+                        if (goodCandidates.Any())
+                        {
+                            selectedCpu = goodCandidates.OrderBy(x => x.Price).First(); // najtañszy z dobrych
+                        }
+                        else
+                        {
+                            // Jeœli brak, wybierz najlepszy (najwy¿szy score)
+                            selectedCpu = candidates.OrderByDescending(x => x.Score).First();
+                        }
+                    }
+                    if (selectedCpu != null)
+                    {
+                        ComboCPU.SelectedItem = selectedCpu;
+                    }
+                }
+                else
+                {
+                    // Dla innych profili u¿yj standardowego PickBestCore
+                    ComboCPU.SelectedItem = PickBestCore(cpuList, cpuBudget, null, profile);
+                }
+            }
             var cpu = ComboCPU.SelectedItem as Component;
             if (cpu == null) return;
             System.Diagnostics.Debug.WriteLine($"CPU selected: {cpu.Name}, Price: {cpu.Price}");
@@ -725,31 +762,66 @@ namespace AsystentDoboruPodzespo³ów
                 {
                     if (profile == "Biuro" && cpu.HasIntegratedGPU)
                     {
-                        var integrated = currentGpuList.FirstOrDefault(x => x.IsIntegrated);
-                        if (integrated != null)
+                        decimal remainingAfterCpu = budget - cpu.Price;
+                        decimal gpuBudgetThreshold = budget * 0.3m; // próg 30% ca³kowitego bud¿etu
+
+                        if (remainingAfterCpu >= gpuBudgetThreshold)
                         {
-                            ComboGPU.SelectedItem = integrated;
-                            System.Diagnostics.Debug.WriteLine($"Biuro profile: using integrated GPU: {integrated.Name}");
-                        }
-                        else
-                        {
-                            var validGpus = currentGpuList.Where(x => !x.IsIntegrated &&
-                                (lockedCase == null || (x.GPULength <= lockedCase.MaxGPULength && x.GPUHeight <= lockedCase.MaxGPUHeight)));
-                            var selectedGpu = PickBestCore(validGpus, gpuBudget, 40);
+                            // Du¿y bud¿et – zwiêkszamy bud¿et na GPU, np. do 60% pozosta³ej kwoty
+                            decimal actualGpuBudget = Math.Max(gpuBudget, remainingAfterCpu * 0.6m);
+
+                            var validGpus = currentGpuList
+                                .Where(x => !x.IsIntegrated &&
+                                            (lockedCase == null ||
+                                             (x.GPULength <= lockedCase.MaxGPULength &&
+                                              x.GPUHeight <= lockedCase.MaxGPUHeight)));
+
+                            var selectedGpu = PickBestCore(validGpus, actualGpuBudget, null, profile);
                             if (selectedGpu != null)
                             {
                                 var original = currentGpuList.FirstOrDefault(x => x.Id == selectedGpu.Id);
                                 ComboGPU.SelectedItem = original ?? selectedGpu;
-                                System.Diagnostics.Debug.WriteLine($"Biuro profile: using low-end GPU: {(ComboGPU.SelectedItem as Component)?.Name}");
+                                System.Diagnostics.Debug.WriteLine($"Biuro profile: using high-end GPU with increased budget: {(ComboGPU.SelectedItem as Component)?.Name}");
+                            }
+                        }
+                        else
+                        {
+                            // Niski bud¿et – u¿ywamy zintegrowanej lub taniej dedykowanej (limit score 40)
+                            var integrated = currentGpuList.FirstOrDefault(x => x.IsIntegrated);
+                            if (integrated != null)
+                            {
+                                ComboGPU.SelectedItem = integrated;
+                                System.Diagnostics.Debug.WriteLine($"Biuro profile: using integrated GPU: {integrated.Name}");
+                            }
+                            else
+                            {
+                                var validGpus = currentGpuList
+                                    .Where(x => !x.IsIntegrated &&
+                                                (lockedCase == null ||
+                                                 (x.GPULength <= lockedCase.MaxGPULength &&
+                                                  x.GPUHeight <= lockedCase.MaxGPUHeight)));
+
+                                var selectedGpu = PickBestCore(validGpus, gpuBudget, 40, profile);
+                                if (selectedGpu != null)
+                                {
+                                    var original = currentGpuList.FirstOrDefault(x => x.Id == selectedGpu.Id);
+                                    ComboGPU.SelectedItem = original ?? selectedGpu;
+                                    System.Diagnostics.Debug.WriteLine($"Biuro profile: using low-end dedicated GPU: {(ComboGPU.SelectedItem as Component)?.Name}");
+                                }
                             }
                         }
                     }
                     else
                     {
+                        // Standardowy wybór GPU (dla Gaming / Render)
                         int? gpuScoreLimit = profile == "Biuro" ? 40 : (int?)null;
-                        var validGpus = currentGpuList.Where(x => !x.IsIntegrated &&
-                            (lockedCase == null || (x.GPULength <= lockedCase.MaxGPULength && x.GPUHeight <= lockedCase.MaxGPUHeight)));
-                        var selectedGpu = PickBestCore(validGpus, gpuBudget, gpuScoreLimit);
+                        var validGpus = currentGpuList
+                            .Where(x => !x.IsIntegrated &&
+                                        (lockedCase == null ||
+                                         (x.GPULength <= lockedCase.MaxGPULength &&
+                                          x.GPUHeight <= lockedCase.MaxGPUHeight)));
+
+                        var selectedGpu = PickBestCore(validGpus, gpuBudget, gpuScoreLimit, profile);
                         if (selectedGpu != null)
                         {
                             var original = currentGpuList.FirstOrDefault(x => x.Id == selectedGpu.Id);
@@ -781,9 +853,20 @@ namespace AsystentDoboruPodzespo³ów
                 var items = combo.ItemsSource as List<Component>;
                 if (items == null || !items.Any()) return;
                 decimal remaining = budget - GetCurrentTotal();
+
+                // Domyœlny limit wyniku dla danego profilu
                 int maxAllowedScore = targetScore + 15;
                 if (profile == "Biuro" && (items.First().Category == "Cooler" || items.First().Category == "Case"))
                     maxAllowedScore = 40;
+
+                // Dla obudowy w profilu Biuro: jeœli pozosta³y bud¿et jest wiêkszy ni¿ 500 z³, nie ograniczaj score
+                if (profile == "Biuro" && combo == ComboCase)
+                {
+                    if (remaining > 500)
+                    {
+                        maxAllowedScore = int.MaxValue; // brak ograniczenia
+                    }
+                }
 
                 var candidates = items.Where(x => x.Price <= remaining);
                 if (reqs != null) candidates = candidates.Where(reqs);
@@ -791,42 +874,75 @@ namespace AsystentDoboruPodzespo³ów
                 // ---------- Specjalne traktowanie ch³odzenia ----------
                 if (combo == ComboCooler)
                 {
-                    // Ustal minimalne wymagania ch³odzenia w zale¿noœci od procesora
-                    int requiredMinTDP = cpu.TDP;
-                    int requiredMinScore = 40;
-                    if (cpu.Score >= 80 || cpu.TDP > 150)
-                        requiredMinScore = 70;
-                    else if (cpu.Score >= 60 || cpu.TDP > 100)
-                        requiredMinScore = 50;
+                    // Dla Biura: brak wymagania TDP; dla innych: wymagane TDP >= CPU
+                    int requiredMinTDP = 0;
+                    if (profile != "Biuro")
+                        requiredMinTDP = cpu.TDP;
 
-                    // Próbuj w ramach bud¿etu
-                    var goodCandidates = candidates.Where(x => x.MaxTDP >= requiredMinTDP && x.Score >= requiredMinScore).ToList();
-                    if (goodCandidates.Any())
+                    // 1. Najtañsze ch³odzenie spe³niaj¹ce wymagania TDP (jeœli s¹)
+                    var sufficientCandidates = candidates
+                        .Where(x => requiredMinTDP == 0 || x.MaxTDP >= requiredMinTDP)
+                        .ToList();
+
+                    if (sufficientCandidates.Any())
                     {
-                        combo.SelectedItem = goodCandidates.OrderBy(x => Math.Abs(x.Score - targetScore)).ThenByDescending(x => x.Score).First();
+                        var best = sufficientCandidates.OrderBy(x => x.Price)
+                                                       .ThenByDescending(x => x.Score)
+                                                       .First();
+                        combo.SelectedItem = best;
                         return;
                     }
 
-                    // Jeœli brak w ramach bud¿etu, spróbuj przekroczyæ bud¿et o 10% ca³kowitego bud¿etu lub 200 PLN
-                    decimal extraBudget = Math.Max(budget * 0.10m, 200);
-                    var extendedCandidates = items.Where(x => x.Price <= remaining + extraBudget);
-                    if (reqs != null) extendedCandidates = extendedCandidates.Where(reqs);
-                    goodCandidates = extendedCandidates.Where(x => x.MaxTDP >= requiredMinTDP && x.Score >= requiredMinScore).ToList();
-                    if (goodCandidates.Any())
+                    // 2. Jeœli brak (tylko dla profili wymagaj¹cych TDP) – ma³e przekroczenie bud¿etu
+                    if (profile != "Biuro")
                     {
-                        combo.SelectedItem = goodCandidates.OrderBy(x => Math.Abs(x.Score - targetScore)).ThenByDescending(x => x.Score).First();
-                        System.Diagnostics.Debug.WriteLine($"Cooler selected with budget exceed by up to {extraBudget} PLN");
-                        return;
+                        decimal extraBudget = Math.Max(budget * 0.05m, 100);
+                        var extendedCandidates = items.Where(x => x.Price <= remaining + extraBudget);
+                        if (reqs != null) extendedCandidates = extendedCandidates.Where(reqs);
+                        sufficientCandidates = extendedCandidates.Where(x => x.MaxTDP >= requiredMinTDP).ToList();
+                        if (sufficientCandidates.Any())
+                        {
+                            var best = sufficientCandidates.OrderBy(x => x.Price)
+                                                           .ThenByDescending(x => x.Score)
+                                                           .First();
+                            combo.SelectedItem = best;
+                            System.Diagnostics.Debug.WriteLine($"Cooler selected with budget exceed by up to {extraBudget} PLN");
+                            return;
+                        }
                     }
-                    // Jeœli nadal nic, przejdŸ do standardowej logiki (ostatnia deska ratunku)
+
+                    // 3. Ostatecznie – najtañsze dostêpne
+                    var cheapest = items.OrderBy(x => x.Price).First();
+                    combo.SelectedItem = cheapest;
+                    System.Diagnostics.Debug.WriteLine($"Cooler: no sufficient cooler within budget, selected cheapest: {cheapest.Name}");
+                    return;
                 }
 
-                // Standardowa logika: wybierz element mieszcz¹cy siê w bud¿ecie, zbalansowany pod wzglêdem wyniku
+                // ---------- Specjalne traktowanie obudowy w profilu Biuro ----------
+                if (profile == "Biuro" && combo == ComboCase)
+                {
+                    var caseCandidates = candidates.ToList();
+                    if (caseCandidates.Any())
+                    {
+                        // Wybierz obudowê z najwiêkszym clearance (MaxCoolerClearance), a przy remisie – najtañsz¹
+                        var best = caseCandidates.OrderByDescending(x => x.MaxCoolerClearance)
+                                                 .ThenBy(x => x.Price)
+                                                 .First();
+                        combo.SelectedItem = best;
+                        return;
+                    }
+                }
+
+                // ---------- Standardowa logika dla pozosta³ych komponentów ----------
                 var balancedCandidates = candidates.Where(x => x.Score <= maxAllowedScore).ToList();
                 if (balancedCandidates.Any())
-                    combo.SelectedItem = balancedCandidates.OrderBy(x => Math.Abs(x.Score - targetScore)).ThenByDescending(x => x.Score).First();
+                    combo.SelectedItem = balancedCandidates.OrderBy(x => Math.Abs(x.Score - targetScore))
+                                                           .ThenByDescending(x => x.Score)
+                                                           .First();
                 else
-                    combo.SelectedItem = items.Where(x => reqs == null || reqs(x)).OrderBy(x => x.Price).FirstOrDefault();
+                    combo.SelectedItem = items.Where(x => reqs == null || reqs(x))
+                                               .OrderBy(x => x.Price)
+                                               .FirstOrDefault();
             }
 
             // Dobór pozosta³ych podzespo³ów
@@ -859,10 +975,28 @@ namespace AsystentDoboruPodzespo³ów
                 }
             }
 
+            // Po doborze wszystkich podzespo³ów – jeœli zosta³ bud¿et, ulepsz ch³odzenie
+            if (ComboCooler.SelectedItem is Component currentCooler && currentCooler != null)
+            {
+                var betterCoolers = ComboCooler.ItemsSource as List<Component>;
+                if (betterCoolers != null)
+                {
+                    decimal remainingAfterBuild = budget - GetCurrentTotal();
+                    var upgradeCandidates = betterCoolers
+                        .Where(x => x.MaxTDP >= cpu.TDP && x.Price <= currentCooler.Price + remainingAfterBuild)
+                        .OrderByDescending(x => x.Score)
+                        .ToList();
+                    if (upgradeCandidates.Any() && upgradeCandidates.First().Score > currentCooler.Score)
+                    {
+                        ComboCooler.SelectedItem = upgradeCandidates.First();
+                    }
+                }
+            }
+
             RefreshLogic();
         }
 
-        private Component? PickBestCore(IEnumerable<Component>? source, decimal maxPrice, int? maxScoreLimit = null)
+        private Component? PickBestCore(IEnumerable<Component>? source, decimal maxPrice, int? maxScoreLimit = null, string profile = "Gaming")
         {
             if (source == null || !source.Any())
             {
@@ -879,19 +1013,37 @@ namespace AsystentDoboruPodzespo³ów
                 System.Diagnostics.Debug.WriteLine($"After score limit ({maxScoreLimit.Value}), valid count = {valid.Count}");
             }
 
-            if (valid.Any())
-            {
-                var best = valid.OrderByDescending(x => x.Score).First();
-                System.Diagnostics.Debug.WriteLine($"PickBestCore: selected {best.Name} with price {best.Price}, score {best.Score}");
-                return best;
-            }
-            else
+            if (!valid.Any())
             {
                 // Jeœli ¿aden nie mieœci siê w bud¿ecie, wybierz najtañszy z ca³ej listy
                 var cheapest = source.OrderBy(x => x.Price).First();
                 System.Diagnostics.Debug.WriteLine($"PickBestCore: no component fits budget, selecting cheapest: {cheapest.Name} with price {cheapest.Price}");
                 return cheapest;
             }
+
+            // Dla CPU w profilu Biuro – unikaj wybierania najdro¿szego
+            if (profile == "Biuro" && valid.First().Category == "CPU")
+            {
+                // Ustal docelowy score w zale¿noœci od bud¿etu
+                int targetCpuScore;
+                if (maxPrice >= 5000)
+                    targetCpuScore = 70;
+                else if (maxPrice >= 3000)
+                    targetCpuScore = 60;
+                else
+                    targetCpuScore = 50;
+
+                var best = valid.OrderBy(x => Math.Abs(x.Score - targetCpuScore))
+                                .ThenByDescending(x => x.Score)
+                                .First();
+                System.Diagnostics.Debug.WriteLine($"PickBestCore (Biuro CPU): selected {best.Name} with price {best.Price}, score {best.Score} (target {targetCpuScore})");
+                return best;
+            }
+
+            // Dla pozosta³ych przypadków – wybierz najlepszy (najwy¿szy score)
+            var bestNormal = valid.OrderByDescending(x => x.Score).First();
+            System.Diagnostics.Debug.WriteLine($"PickBestCore: selected {bestNormal.Name} with price {bestNormal.Price}, score {bestNormal.Score}");
+            return bestNormal;
         }
 
         private decimal GetCurrentTotal()
@@ -1580,6 +1732,96 @@ namespace AsystentDoboruPodzespo³ów
 
 
 ŒCIE¯KA: obj\AsystentDoboruPodzespo³ów_0mlooxji_wpftmp.csproj.nuget.dgspec.json
+----------------------------------------------------------------------------------
+{
+  "format": 1,
+  "restore": {
+    "C:\\Users\\RAFIMANIAAK\\source\\repos\\AsystentDoboruPodzespoÅ‚Ã³w\\AsystentDoboruPodzespoÅ‚Ã³w\\AsystentDoboruPodzespoÅ‚Ã³w.csproj": {}
+  },
+  "projects": {
+    "C:\\Users\\RAFIMANIAAK\\source\\repos\\AsystentDoboruPodzespoÅ‚Ã³w\\AsystentDoboruPodzespoÅ‚Ã³w\\AsystentDoboruPodzespoÅ‚Ã³w.csproj": {
+      "version": "1.0.0",
+      "restore": {
+        "projectUniqueName": "C:\\Users\\RAFIMANIAAK\\source\\repos\\AsystentDoboruPodzespoÅ‚Ã³w\\AsystentDoboruPodzespoÅ‚Ã³w\\AsystentDoboruPodzespoÅ‚Ã³w.csproj",
+        "projectName": "AsystentDoboruPodzespoÅ‚Ã³w",
+        "projectPath": "C:\\Users\\RAFIMANIAAK\\source\\repos\\AsystentDoboruPodzespoÅ‚Ã³w\\AsystentDoboruPodzespoÅ‚Ã³w\\AsystentDoboruPodzespoÅ‚Ã³w.csproj",
+        "packagesPath": "C:\\Users\\RAFIMANIAAK\\.nuget\\packages\\",
+        "outputPath": "C:\\Users\\RAFIMANIAAK\\source\\repos\\AsystentDoboruPodzespoÅ‚Ã³w\\AsystentDoboruPodzespoÅ‚Ã³w\\obj\\",
+        "projectStyle": "PackageReference",
+        "fallbackFolders": [
+          "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
+        ],
+        "configFilePaths": [
+          "C:\\Users\\RAFIMANIAAK\\AppData\\Roaming\\NuGet\\NuGet.Config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
+        ],
+        "originalTargetFrameworks": [
+          "net8.0-windows"
+        ],
+        "sources": {
+          "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
+          "https://api.nuget.org/v3/index.json": {}
+        },
+        "frameworks": {
+          "net8.0-windows7.0": {
+            "targetAlias": "net8.0-windows",
+            "projectReferences": {}
+          }
+        },
+        "warningProperties": {
+          "warnAsError": [
+            "NU1605"
+          ]
+        },
+        "restoreAuditProperties": {
+          "enableAudit": "true",
+          "auditLevel": "low",
+          "auditMode": "direct"
+        },
+        "SdkAnalysisLevel": "9.0.300"
+      },
+      "frameworks": {
+        "net8.0-windows7.0": {
+          "targetAlias": "net8.0-windows",
+          "dependencies": {
+            "Microsoft.EntityFrameworkCore": {
+              "target": "Package",
+              "version": "[8.0.25, )"
+            },
+            "Microsoft.EntityFrameworkCore.Sqlite": {
+              "target": "Package",
+              "version": "[8.0.25, )"
+            }
+          },
+          "imports": [
+            "net461",
+            "net462",
+            "net47",
+            "net471",
+            "net472",
+            "net48",
+            "net481"
+          ],
+          "assetTargetFallback": true,
+          "warn": true,
+          "frameworkReferences": {
+            "Microsoft.NETCore.App": {
+              "privateAssets": "all"
+            },
+            "Microsoft.WindowsDesktop.App.WPF": {
+              "privateAssets": "none"
+            }
+          },
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.302/PortableRuntimeIdentifierGraph.json"
+        }
+      }
+    }
+  }
+}
+
+
+ŒCIE¯KA: obj\AsystentDoboruPodzespo³ów_rnybhjxm_wpftmp.csproj.nuget.dgspec.json
 ----------------------------------------------------------------------------------
 {
   "format": 1,
@@ -2996,7 +3238,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+0fe703ede6f721e05f16c9c5fed13cd9554e5e5a")]
 [assembly: System.Reflection.AssemblyProductAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
 [assembly: System.Reflection.AssemblyTitleAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
@@ -3532,6 +3774,11 @@ global using global::System.Threading.Tasks;
 
 
 
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów.sourcelink.json
+------------------------------------------------------------------------------
+{"documents":{"C:\\Users\\RAFIMANIAAK\\source\\repos\\AsystentDoboruPodzespoÅ‚Ã³w\\*":"https://raw.githubusercontent.com/Rafimaniaak/PCAssistant/0fe703ede6f721e05f16c9c5fed13cd9554e5e5a/*"}}
+
+
 ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_0mlooxji_wpftmp.AssemblyInfo.cs
 ----------------------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
@@ -3860,6 +4107,144 @@ global using global::System.Threading.Tasks;
 
 
 
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_cha4eu2s_wpftmp.AssemblyInfo.cs
+----------------------------------------------------------------------------------------------
+//------------------------------------------------------------------------------
+// <auto-generated>
+//     Ten kod zostaÅ‚ wygenerowany przez narzÄ™dzie.
+//     Wersja wykonawcza:4.0.30319.42000
+//
+//     Zmiany w tym pliku mogÄ… spowodowaÄ‡ nieprawidÅ‚owe zachowanie i zostanÄ… utracone, jeÅ›li
+//     kod zostanie ponownie wygenerowany.
+// </auto-generated>
+//------------------------------------------------------------------------------
+
+using System;
+using System.Reflection;
+
+[assembly: System.Reflection.AssemblyCompanyAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
+[assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+0fe703ede6f721e05f16c9c5fed13cd9554e5e5a")]
+[assembly: System.Reflection.AssemblyProductAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyTitleAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
+[assembly: System.Runtime.Versioning.TargetPlatformAttribute("Windows7.0")]
+[assembly: System.Runtime.Versioning.SupportedOSPlatformAttribute("Windows7.0")]
+
+// Wygenerowane przez klasÄ™ WriteCodeFragment programu MSBuild.
+
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_cha4eu2s_wpftmp.GlobalUsings.g.cs
+------------------------------------------------------------------------------------------------
+// <auto-generated/>
+global using global::System;
+global using global::System.Collections.Generic;
+global using global::System.Linq;
+global using global::System.Threading;
+global using global::System.Threading.Tasks;
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_cha4eu2s_wpftmp.sourcelink.json
+----------------------------------------------------------------------------------------------
+{"documents":{"C:\\Users\\RAFIMANIAAK\\source\\repos\\AsystentDoboruPodzespoÅ‚Ã³w\\*":"https://raw.githubusercontent.com/Rafimaniaak/PCAssistant/0fe703ede6f721e05f16c9c5fed13cd9554e5e5a/*"}}
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_fuxxvpru_wpftmp.AssemblyInfo.cs
+----------------------------------------------------------------------------------------------
+//------------------------------------------------------------------------------
+// <auto-generated>
+//     Ten kod zostaÅ‚ wygenerowany przez narzÄ™dzie.
+//     Wersja wykonawcza:4.0.30319.42000
+//
+//     Zmiany w tym pliku mogÄ… spowodowaÄ‡ nieprawidÅ‚owe zachowanie i zostanÄ… utracone, jeÅ›li
+//     kod zostanie ponownie wygenerowany.
+// </auto-generated>
+//------------------------------------------------------------------------------
+
+using System;
+using System.Reflection;
+
+[assembly: System.Reflection.AssemblyCompanyAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
+[assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+0fe703ede6f721e05f16c9c5fed13cd9554e5e5a")]
+[assembly: System.Reflection.AssemblyProductAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyTitleAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
+[assembly: System.Runtime.Versioning.TargetPlatformAttribute("Windows7.0")]
+[assembly: System.Runtime.Versioning.SupportedOSPlatformAttribute("Windows7.0")]
+
+// Wygenerowane przez klasÄ™ WriteCodeFragment programu MSBuild.
+
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_fuxxvpru_wpftmp.GlobalUsings.g.cs
+------------------------------------------------------------------------------------------------
+// <auto-generated/>
+global using global::System;
+global using global::System.Collections.Generic;
+global using global::System.Linq;
+global using global::System.Threading;
+global using global::System.Threading.Tasks;
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_fuxxvpru_wpftmp.sourcelink.json
+----------------------------------------------------------------------------------------------
+{"documents":{"C:\\Users\\RAFIMANIAAK\\source\\repos\\AsystentDoboruPodzespoÅ‚Ã³w\\*":"https://raw.githubusercontent.com/Rafimaniaak/PCAssistant/0fe703ede6f721e05f16c9c5fed13cd9554e5e5a/*"}}
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_gjrzui4i_wpftmp.AssemblyInfo.cs
+----------------------------------------------------------------------------------------------
+//------------------------------------------------------------------------------
+// <auto-generated>
+//     Ten kod zostaÅ‚ wygenerowany przez narzÄ™dzie.
+//     Wersja wykonawcza:4.0.30319.42000
+//
+//     Zmiany w tym pliku mogÄ… spowodowaÄ‡ nieprawidÅ‚owe zachowanie i zostanÄ… utracone, jeÅ›li
+//     kod zostanie ponownie wygenerowany.
+// </auto-generated>
+//------------------------------------------------------------------------------
+
+using System;
+using System.Reflection;
+
+[assembly: System.Reflection.AssemblyCompanyAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
+[assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+0fe703ede6f721e05f16c9c5fed13cd9554e5e5a")]
+[assembly: System.Reflection.AssemblyProductAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyTitleAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
+[assembly: System.Runtime.Versioning.TargetPlatformAttribute("Windows7.0")]
+[assembly: System.Runtime.Versioning.SupportedOSPlatformAttribute("Windows7.0")]
+
+// Wygenerowane przez klasÄ™ WriteCodeFragment programu MSBuild.
+
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_gjrzui4i_wpftmp.GlobalUsings.g.cs
+------------------------------------------------------------------------------------------------
+// <auto-generated/>
+global using global::System;
+global using global::System.Collections.Generic;
+global using global::System.Linq;
+global using global::System.Threading;
+global using global::System.Threading.Tasks;
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_gjrzui4i_wpftmp.sourcelink.json
+----------------------------------------------------------------------------------------------
+{"documents":{"C:\\Users\\RAFIMANIAAK\\source\\repos\\AsystentDoboruPodzespoÅ‚Ã³w\\*":"https://raw.githubusercontent.com/Rafimaniaak/PCAssistant/0fe703ede6f721e05f16c9c5fed13cd9554e5e5a/*"}}
+
+
 ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_gnqqw3iw_wpftmp.AssemblyInfo.cs
 ----------------------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
@@ -4065,6 +4450,98 @@ global using global::System.Threading.Tasks;
 
 
 
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_jgbljkd0_wpftmp.AssemblyInfo.cs
+----------------------------------------------------------------------------------------------
+//------------------------------------------------------------------------------
+// <auto-generated>
+//     Ten kod zostaÅ‚ wygenerowany przez narzÄ™dzie.
+//     Wersja wykonawcza:4.0.30319.42000
+//
+//     Zmiany w tym pliku mogÄ… spowodowaÄ‡ nieprawidÅ‚owe zachowanie i zostanÄ… utracone, jeÅ›li
+//     kod zostanie ponownie wygenerowany.
+// </auto-generated>
+//------------------------------------------------------------------------------
+
+using System;
+using System.Reflection;
+
+[assembly: System.Reflection.AssemblyCompanyAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
+[assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+0fe703ede6f721e05f16c9c5fed13cd9554e5e5a")]
+[assembly: System.Reflection.AssemblyProductAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyTitleAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
+[assembly: System.Runtime.Versioning.TargetPlatformAttribute("Windows7.0")]
+[assembly: System.Runtime.Versioning.SupportedOSPlatformAttribute("Windows7.0")]
+
+// Wygenerowane przez klasÄ™ WriteCodeFragment programu MSBuild.
+
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_jgbljkd0_wpftmp.GlobalUsings.g.cs
+------------------------------------------------------------------------------------------------
+// <auto-generated/>
+global using global::System;
+global using global::System.Collections.Generic;
+global using global::System.Linq;
+global using global::System.Threading;
+global using global::System.Threading.Tasks;
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_jgbljkd0_wpftmp.sourcelink.json
+----------------------------------------------------------------------------------------------
+{"documents":{"C:\\Users\\RAFIMANIAAK\\source\\repos\\AsystentDoboruPodzespoÅ‚Ã³w\\*":"https://raw.githubusercontent.com/Rafimaniaak/PCAssistant/0fe703ede6f721e05f16c9c5fed13cd9554e5e5a/*"}}
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_juyuz4jj_wpftmp.AssemblyInfo.cs
+----------------------------------------------------------------------------------------------
+//------------------------------------------------------------------------------
+// <auto-generated>
+//     Ten kod zostaÅ‚ wygenerowany przez narzÄ™dzie.
+//     Wersja wykonawcza:4.0.30319.42000
+//
+//     Zmiany w tym pliku mogÄ… spowodowaÄ‡ nieprawidÅ‚owe zachowanie i zostanÄ… utracone, jeÅ›li
+//     kod zostanie ponownie wygenerowany.
+// </auto-generated>
+//------------------------------------------------------------------------------
+
+using System;
+using System.Reflection;
+
+[assembly: System.Reflection.AssemblyCompanyAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
+[assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+0fe703ede6f721e05f16c9c5fed13cd9554e5e5a")]
+[assembly: System.Reflection.AssemblyProductAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyTitleAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
+[assembly: System.Runtime.Versioning.TargetPlatformAttribute("Windows7.0")]
+[assembly: System.Runtime.Versioning.SupportedOSPlatformAttribute("Windows7.0")]
+
+// Wygenerowane przez klasÄ™ WriteCodeFragment programu MSBuild.
+
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_juyuz4jj_wpftmp.GlobalUsings.g.cs
+------------------------------------------------------------------------------------------------
+// <auto-generated/>
+global using global::System;
+global using global::System.Collections.Generic;
+global using global::System.Linq;
+global using global::System.Threading;
+global using global::System.Threading.Tasks;
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_juyuz4jj_wpftmp.sourcelink.json
+----------------------------------------------------------------------------------------------
+{"documents":{"C:\\Users\\RAFIMANIAAK\\source\\repos\\AsystentDoboruPodzespoÅ‚Ã³w\\*":"https://raw.githubusercontent.com/Rafimaniaak/PCAssistant/0fe703ede6f721e05f16c9c5fed13cd9554e5e5a/*"}}
+
+
 ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_lb3mzicj_wpftmp.AssemblyInfo.cs
 ----------------------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
@@ -4106,6 +4583,52 @@ global using global::System.Threading.Tasks;
 
 
 
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_mqwt5aum_wpftmp.AssemblyInfo.cs
+----------------------------------------------------------------------------------------------
+//------------------------------------------------------------------------------
+// <auto-generated>
+//     Ten kod zostaÅ‚ wygenerowany przez narzÄ™dzie.
+//     Wersja wykonawcza:4.0.30319.42000
+//
+//     Zmiany w tym pliku mogÄ… spowodowaÄ‡ nieprawidÅ‚owe zachowanie i zostanÄ… utracone, jeÅ›li
+//     kod zostanie ponownie wygenerowany.
+// </auto-generated>
+//------------------------------------------------------------------------------
+
+using System;
+using System.Reflection;
+
+[assembly: System.Reflection.AssemblyCompanyAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
+[assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+0fe703ede6f721e05f16c9c5fed13cd9554e5e5a")]
+[assembly: System.Reflection.AssemblyProductAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyTitleAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
+[assembly: System.Runtime.Versioning.TargetPlatformAttribute("Windows7.0")]
+[assembly: System.Runtime.Versioning.SupportedOSPlatformAttribute("Windows7.0")]
+
+// Wygenerowane przez klasÄ™ WriteCodeFragment programu MSBuild.
+
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_mqwt5aum_wpftmp.GlobalUsings.g.cs
+------------------------------------------------------------------------------------------------
+// <auto-generated/>
+global using global::System;
+global using global::System.Collections.Generic;
+global using global::System.Linq;
+global using global::System.Threading;
+global using global::System.Threading.Tasks;
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_mqwt5aum_wpftmp.sourcelink.json
+----------------------------------------------------------------------------------------------
+{"documents":{"C:\\Users\\RAFIMANIAAK\\source\\repos\\AsystentDoboruPodzespoÅ‚Ã³w\\*":"https://raw.githubusercontent.com/Rafimaniaak/PCAssistant/0fe703ede6f721e05f16c9c5fed13cd9554e5e5a/*"}}
+
+
 ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_mv2l0htf_wpftmp.AssemblyInfo.cs
 ----------------------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
@@ -4145,6 +4668,52 @@ global using global::System.Linq;
 global using global::System.Threading;
 global using global::System.Threading.Tasks;
 
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_n3y3k3it_wpftmp.AssemblyInfo.cs
+----------------------------------------------------------------------------------------------
+//------------------------------------------------------------------------------
+// <auto-generated>
+//     Ten kod zostaÅ‚ wygenerowany przez narzÄ™dzie.
+//     Wersja wykonawcza:4.0.30319.42000
+//
+//     Zmiany w tym pliku mogÄ… spowodowaÄ‡ nieprawidÅ‚owe zachowanie i zostanÄ… utracone, jeÅ›li
+//     kod zostanie ponownie wygenerowany.
+// </auto-generated>
+//------------------------------------------------------------------------------
+
+using System;
+using System.Reflection;
+
+[assembly: System.Reflection.AssemblyCompanyAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
+[assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+0fe703ede6f721e05f16c9c5fed13cd9554e5e5a")]
+[assembly: System.Reflection.AssemblyProductAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyTitleAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
+[assembly: System.Runtime.Versioning.TargetPlatformAttribute("Windows7.0")]
+[assembly: System.Runtime.Versioning.SupportedOSPlatformAttribute("Windows7.0")]
+
+// Wygenerowane przez klasÄ™ WriteCodeFragment programu MSBuild.
+
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_n3y3k3it_wpftmp.GlobalUsings.g.cs
+------------------------------------------------------------------------------------------------
+// <auto-generated/>
+global using global::System;
+global using global::System.Collections.Generic;
+global using global::System.Linq;
+global using global::System.Threading;
+global using global::System.Threading.Tasks;
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_n3y3k3it_wpftmp.sourcelink.json
+----------------------------------------------------------------------------------------------
+{"documents":{"C:\\Users\\RAFIMANIAAK\\source\\repos\\AsystentDoboruPodzespoÅ‚Ã³w\\*":"https://raw.githubusercontent.com/Rafimaniaak/PCAssistant/0fe703ede6f721e05f16c9c5fed13cd9554e5e5a/*"}}
 
 
 ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_ogcffnbn_wpftmp.AssemblyInfo.cs
@@ -4270,6 +4839,52 @@ global using global::System.Threading.Tasks;
 
 
 
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_rnybhjxm_wpftmp.AssemblyInfo.cs
+----------------------------------------------------------------------------------------------
+//------------------------------------------------------------------------------
+// <auto-generated>
+//     Ten kod zostaÅ‚ wygenerowany przez narzÄ™dzie.
+//     Wersja wykonawcza:4.0.30319.42000
+//
+//     Zmiany w tym pliku mogÄ… spowodowaÄ‡ nieprawidÅ‚owe zachowanie i zostanÄ… utracone, jeÅ›li
+//     kod zostanie ponownie wygenerowany.
+// </auto-generated>
+//------------------------------------------------------------------------------
+
+using System;
+using System.Reflection;
+
+[assembly: System.Reflection.AssemblyCompanyAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
+[assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+0fe703ede6f721e05f16c9c5fed13cd9554e5e5a")]
+[assembly: System.Reflection.AssemblyProductAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyTitleAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
+[assembly: System.Runtime.Versioning.TargetPlatformAttribute("Windows7.0")]
+[assembly: System.Runtime.Versioning.SupportedOSPlatformAttribute("Windows7.0")]
+
+// Wygenerowane przez klasÄ™ WriteCodeFragment programu MSBuild.
+
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_rnybhjxm_wpftmp.GlobalUsings.g.cs
+------------------------------------------------------------------------------------------------
+// <auto-generated/>
+global using global::System;
+global using global::System.Collections.Generic;
+global using global::System.Linq;
+global using global::System.Threading;
+global using global::System.Threading.Tasks;
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_rnybhjxm_wpftmp.sourcelink.json
+----------------------------------------------------------------------------------------------
+{"documents":{"C:\\Users\\RAFIMANIAAK\\source\\repos\\AsystentDoboruPodzespoÅ‚Ã³w\\*":"https://raw.githubusercontent.com/Rafimaniaak/PCAssistant/0fe703ede6f721e05f16c9c5fed13cd9554e5e5a/*"}}
+
+
 ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_vnywdnwe_wpftmp.AssemblyInfo.cs
 ----------------------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
@@ -4350,6 +4965,98 @@ global using global::System.Linq;
 global using global::System.Threading;
 global using global::System.Threading.Tasks;
 
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_xbc0sgs4_wpftmp.AssemblyInfo.cs
+----------------------------------------------------------------------------------------------
+//------------------------------------------------------------------------------
+// <auto-generated>
+//     Ten kod zostaÅ‚ wygenerowany przez narzÄ™dzie.
+//     Wersja wykonawcza:4.0.30319.42000
+//
+//     Zmiany w tym pliku mogÄ… spowodowaÄ‡ nieprawidÅ‚owe zachowanie i zostanÄ… utracone, jeÅ›li
+//     kod zostanie ponownie wygenerowany.
+// </auto-generated>
+//------------------------------------------------------------------------------
+
+using System;
+using System.Reflection;
+
+[assembly: System.Reflection.AssemblyCompanyAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
+[assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+0fe703ede6f721e05f16c9c5fed13cd9554e5e5a")]
+[assembly: System.Reflection.AssemblyProductAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyTitleAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
+[assembly: System.Runtime.Versioning.TargetPlatformAttribute("Windows7.0")]
+[assembly: System.Runtime.Versioning.SupportedOSPlatformAttribute("Windows7.0")]
+
+// Wygenerowane przez klasÄ™ WriteCodeFragment programu MSBuild.
+
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_xbc0sgs4_wpftmp.GlobalUsings.g.cs
+------------------------------------------------------------------------------------------------
+// <auto-generated/>
+global using global::System;
+global using global::System.Collections.Generic;
+global using global::System.Linq;
+global using global::System.Threading;
+global using global::System.Threading.Tasks;
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_xbc0sgs4_wpftmp.sourcelink.json
+----------------------------------------------------------------------------------------------
+{"documents":{"C:\\Users\\RAFIMANIAAK\\source\\repos\\AsystentDoboruPodzespoÅ‚Ã³w\\*":"https://raw.githubusercontent.com/Rafimaniaak/PCAssistant/0fe703ede6f721e05f16c9c5fed13cd9554e5e5a/*"}}
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_xz1vbzgu_wpftmp.AssemblyInfo.cs
+----------------------------------------------------------------------------------------------
+//------------------------------------------------------------------------------
+// <auto-generated>
+//     Ten kod zostaÅ‚ wygenerowany przez narzÄ™dzie.
+//     Wersja wykonawcza:4.0.30319.42000
+//
+//     Zmiany w tym pliku mogÄ… spowodowaÄ‡ nieprawidÅ‚owe zachowanie i zostanÄ… utracone, jeÅ›li
+//     kod zostanie ponownie wygenerowany.
+// </auto-generated>
+//------------------------------------------------------------------------------
+
+using System;
+using System.Reflection;
+
+[assembly: System.Reflection.AssemblyCompanyAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
+[assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+0fe703ede6f721e05f16c9c5fed13cd9554e5e5a")]
+[assembly: System.Reflection.AssemblyProductAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyTitleAttribute("AsystentDoboruPodzespoÅ‚Ã³w")]
+[assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
+[assembly: System.Runtime.Versioning.TargetPlatformAttribute("Windows7.0")]
+[assembly: System.Runtime.Versioning.SupportedOSPlatformAttribute("Windows7.0")]
+
+// Wygenerowane przez klasÄ™ WriteCodeFragment programu MSBuild.
+
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_xz1vbzgu_wpftmp.GlobalUsings.g.cs
+------------------------------------------------------------------------------------------------
+// <auto-generated/>
+global using global::System;
+global using global::System.Collections.Generic;
+global using global::System.Linq;
+global using global::System.Threading;
+global using global::System.Threading.Tasks;
+
+
+
+ŒCIE¯KA: obj\Debug\net8.0-windows\AsystentDoboruPodzespo³ów_xz1vbzgu_wpftmp.sourcelink.json
+----------------------------------------------------------------------------------------------
+{"documents":{"C:\\Users\\RAFIMANIAAK\\source\\repos\\AsystentDoboruPodzespoÅ‚Ã³w\\*":"https://raw.githubusercontent.com/Rafimaniaak/PCAssistant/0fe703ede6f721e05f16c9c5fed13cd9554e5e5a/*"}}
 
 
 ŒCIE¯KA: obj\Debug\net8.0-windows\BuildListWindow.g.cs
